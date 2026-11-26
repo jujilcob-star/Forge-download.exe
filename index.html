@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Effet « piraté »</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #terminal {
+    position: fixed; inset: 0; box-sizing: border-box; padding: 20px;
+    overflow: hidden; display: none;
+    background: rgba(0, 0, 0, 0.75);
+    color: #00ff41; font: 15px/1.5 monospace; white-space: pre-wrap;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="terminal"></div>
+
+<script>
+  /* ====== RÉGLAGES ====== */
+  const DELAI_AVANT_CODE = 5000;   // le code apparaît après 5 secondes
+  const VITESSE_LIGNES   = 250;    // ms entre deux lignes
+  const TAILLE           = 16;     // taille des chiffres de la pluie
+
+  /* ====== INFOS DU VISITEUR (lues dans son navigateur, jamais envoyées) ====== */
+  function detecterOS() {
+    const ua = navigator.userAgent;
+    if (/Windows/.test(ua)) return "Windows";
+    if (/Android/.test(ua)) return "Android";
+    if (/iPhone|iPad/.test(ua)) return "iOS";
+    if (/Mac/.test(ua)) return "macOS";
+    if (/Linux/.test(ua)) return "Linux";
+    return "inconnu";
+  }
+
+  function detecterNavigateur() {
+    const ua = navigator.userAgent;
+    if (/Edg\//.test(ua)) return "Edge";
+    if (/OPR\//.test(ua)) return "Opera";
+    if (/Firefox\//.test(ua)) return "Firefox";
+    if (/Chrome\//.test(ua)) return "Chrome";
+    if (/Safari\//.test(ua)) return "Safari";
+    return "inconnu";
+  }
+
+  async function construireLignes() {
+    let batterie = "inconnue";
+    try {
+      if (navigator.getBattery) {
+        const b = await navigator.getBattery();
+        batterie = Math.round(b.level * 100) + "%";
+      }
+    } catch (e) {}
+
+    return [
+      "> scan du systeme en cours ...",
+      "> systeme ............ " + detecterOS(),
+      "> navigateur ......... " + detecterNavigateur(),
+      "/execute as @a run data get entity @s Pos",
+      "> langue ............. " + navigator.language,
+      "> ecran .............. " + screen.width + "x" + screen.height,
+      "> processeur ......... " + (navigator.hardwareConcurrency || "?") + " coeurs",
+      "> memoire ............ " + (navigator.deviceMemory ? ">= " + navigator.deviceMemory + " Go" : "inconnue"),
+      "> fuseau horaire ..... " + Intl.DateTimeFormat().resolvedOptions().timeZone,
+      "> batterie ........... " + batterie,
+      "> heure locale ....... " + new Date().toLocaleString(),
+      "> bypass firewall .... OK",
+      "/execute as @a run data get entity @s Inventory",
+      "> telechargement des fichiers [###############] 100%",
+      "> effacement des traces ...",
+      "SYSTEME COMPROMIS"
+    ];
+  }
+
+  /* ====== PLUIE DE 0 ET DE 1 ====== */
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  let colonnes;
+
+  function ajuster() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    colonnes = Array.from({ length: Math.ceil(canvas.width / TAILLE) },
+                          () => Math.random() * -50);
+  }
+
+  function dessiner() {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#00ff41';
+    ctx.font = TAILLE + 'px monospace';
+    colonnes.forEach((y, i) => {
+      ctx.fillText(Math.random() < 0.5 ? '0' : '1', i * TAILLE, y * TAILLE);
+      const toutEnBas = y * TAILLE > canvas.height && Math.random() > 0.975;
+      colonnes[i] = toutEnBas ? 0 : y + 1;
+    });
+    requestAnimationFrame(dessiner);
+  }
+
+  /* ====== TERMINAL (après 5 secondes) ====== */
+  const terminal = document.getElementById('terminal');
+
+  const MAX_LIGNES = 40;   // nombre de lignes visibles à l'écran
+
+  const alea = (a, b) => Math.floor(Math.random() * (b - a + 1)) + a;
+  const hex  = n => Array.from({ length: n }, () => alea(0, 15).toString(16)).join('').toUpperCase();
+
+  // Lignes générées au hasard : elles tournent en boucle sans fin
+  const GENERATEURS = [
+    () => "/execute as @a run say Acces " + hex(4) + " accorde",
+    () => "/effect give @a minecraft:darkness 999 1",
+    () => "/execute as @a run data get entity @s Health",
+    () => "/gamemode spectator @a",
+    () => "/scoreboard players set @a hack " + alea(0, 999),
+    () => "/execute as @a at @s run particle minecraft:smoke ~ ~1 ~ 0 0 0 0.1 20",
+    () => "/title @a title {\"text\":\"ACCES NON AUTORISE\",\"color\":\"red\"}",
+    () => "/playsound minecraft:entity.wither.spawn master @a",
+    () => "/execute as @a run data get entity @s XpLevel",
+    () => "> scan port " + alea(1, 65535) + " ... " + (Math.random() < 0.5 ? "OUVERT" : "FERME"),
+    () => "> decryptage 0x" + hex(8) + " ... OK",
+    () => "> hash " + hex(32),
+    () => { const n = alea(1, 15); return "> envoi paquet [" + "#".repeat(n) + "-".repeat(15 - n) + "] " + Math.round(n / 15 * 100) + "%"; },
+    () => "> connexion 192.168." + alea(0, 255) + "." + alea(1, 254) + " ... OK",
+    () => "> injection module_" + hex(3) + ".dll ... OK"
+  ];
+
+  async function afficherCode() {
+    const intro = await construireLignes();
+    terminal.style.display = 'block';
+
+    const visibles = [];
+    let i = 0;
+
+    setInterval(() => {
+      // d'abord la séquence de départ, ensuite des lignes au hasard à l'infini
+      const ligne = i < intro.length
+        ? intro[i]
+        : GENERATEURS[alea(0, GENERATEURS.length - 1)]();
+      i++;
+
+      visibles.push(ligne);
+      if (visibles.length > MAX_LIGNES) visibles.shift();   // les vieilles lignes défilent vers le haut
+      terminal.textContent = visibles.join("\n");
+    }, VITESSE_LIGNES);
+  }
+
+  window.addEventListener('resize', ajuster);
+  ajuster();
+  dessiner();
+  setTimeout(afficherCode, DELAI_AVANT_CODE);
+</script>
+</body>
+</html>
